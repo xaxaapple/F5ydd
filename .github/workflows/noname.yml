@@ -1,0 +1,66 @@
+name: Extract FairPlay .fpauth (Termux / Mobile)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  extract-fpauth:
+    runs-on: macos-14
+    timeout-minutes: 45
+    steps:
+      - name: Prevent VM sleep & install tools
+        run: |
+          nohup caffeinate -d -i -m -s >/dev/null 2>&1 &
+          brew tap everettjf/tap
+          brew install everettjf/tap/ipatool-rs tmate
+
+      - name: Build ipadownload-fpauth (fallback)
+        run: |
+          git clone --depth 1 https://github.com /tmp/iOSStore
+          cd /tmp/iOSStore/fpauth-cli
+          cargo build --release
+          sudo cp target/release/ipadownload-fpauth /usr/local/bin/
+
+      - name: Enable VNC and launch App Store
+        run: |
+          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
+            -activate -configure -access -on \
+            -clientopts -setvnclegacy -vnclegacy yes \
+            -clientopts -setvncpw -vncpw "runner123" \
+            -restart -agent -privs -all
+          open -a "App Store"
+
+      - name: Interactive Session (Wait until you finish)
+        uses: mxschmitt/action-tmate@v3
+        with:
+          limit-access-to-actor: true
+
+      - name: Export authorization.fpauth
+        run: |
+          mkdir -p out
+          echo "=== Проверка папки SC Info ==="
+          sudo ls -la "/Users/Shared/SC Info" || true
+
+          echo "=== Попытка 1: ipatool-rs ==="
+          ipatool-rs fairplay-export-auth --output out/authorization.fpauth || true
+
+          if [ ! -s out/authorization.fpauth ]; then
+            echo "=== Попытка 2: ipadownload-fpauth ==="
+            sudo ipadownload-fpauth out/authorization.fpauth || \
+            sudo ipadownload-fpauth --output out/authorization.fpauth || true
+            sudo chown $(whoami) out/authorization.fpauth || true
+          fi
+
+          if [ ! -s out/authorization.fpauth ]; then
+            echo "=== Попытка 3: Сбор сырого SC Info ==="
+            sudo tar -czf out/sc_info_raw.tar.gz "/Users/Shared/SC Info" || true
+          fi
+
+          ls -lh out/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fpauth-bundle
+          path: out/
+          retention-days: 1

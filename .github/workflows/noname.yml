@@ -5,7 +5,7 @@ on:
 
 jobs:
   extract-fpauth:
-    runs-on: macos-14
+    runs-on: macos-13
     timeout-minutes: 45
     steps:
       - name: Prevent VM sleep & install tools

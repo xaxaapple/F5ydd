@@ -5,21 +5,26 @@ on:
 
 jobs:
   extract-fpauth:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - name: Prevent VM sleep & install tools
         run: |
           nohup caffeinate -d -i -m -s >/dev/null 2>&1 &
           brew tap everettjf/tap
-          brew install everettjf/tap/ipatool-rs tmate
+          brew install everettjf/tap/ipatool-rs tmate go rust
 
-      - name: Build ipadownload-fpauth (fallback)
+      - name: Build fallback exporters (iOSStore & iosstore-cli-go)
         run: |
           git clone --depth 1 https://github.com /tmp/iOSStore
-          cd /tmp/iOSStore/fpauth-cli
+          cd /tmp/iOSStore/fpauth-cli/rust
           cargo build --release
           sudo cp target/release/ipadownload-fpauth /usr/local/bin/
+
+          git clone --depth 1 https://github.com /tmp/iosstore-cli-go
+          cd /tmp/iosstore-cli-go
+          go build -o iosstore-cli ./cmd/iosstore-cli
+          sudo cp iosstore-cli /usr/local/bin/
 
       - name: Enable VNC and launch App Store
         run: |
@@ -52,7 +57,13 @@ jobs:
           fi
 
           if [ ! -s out/authorization.fpauth ]; then
-            echo "=== Попытка 3: Сбор сырого SC Info ==="
+            echo "=== Попытка 3: iosstore-cli ==="
+            sudo iosstore-cli export-auth -f -o out/authorization.fpauth || true
+            sudo chown $(whoami) out/authorization.fpauth || true
+          fi
+
+          if [ ! -s out/authorization.fpauth ]; then
+            echo "=== Попытка 4: Сбор сырого SC Info ==="
             sudo tar -czf out/sc_info_raw.tar.gz "/Users/Shared/SC Info" || true
           fi
 
